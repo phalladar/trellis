@@ -144,7 +144,29 @@ Remembered boards are stored in `~/.config/trellis/boards.json` (or `$TRELLIS_RE
 - `server.mjs` supports hot-switching the active board at runtime (`POST /api/boards/select`, `POST /api/boards/init`, `POST /api/boards/import`), swapping the file watcher and activity feed. It broadcasts a `switching` SSE event when a switch begins and a `board` event when it is done; a page shows its loading state between the two and reloads once on `board`. A page that started the switch itself ignores both and finishes the load from its own request.
 - `Board.open(dir)` returns one `Board` per directory for the life of the process, so the server, the registry's board stats and `ops` share each board's parsed-card cache: switching back to a board, or listing every board's counts, re-reads only cards whose file changed (the cache is keyed on each file's mtime and size). `Board.all()` reads card files 32 at a time. Measured on a 990-card board on Windows: a full read went from ~420 ms cold and ~55 ms warm (one file at a time), and a switch's server work from 0.8–1.4 s to 35–400 ms.
 
-## 5. Concurrency & Operations (`lib/store.mjs`, `lib/ops.mjs`)
+## 5. In flight (`lib/inflight.mjs`, `ui/inflight.js`)
+
+A board says what there is to do in one project. It does not say which Claude session stopped with a question an hour ago, on which computer, or which branch exists on one disk only. The In flight view answers that for every project at once, in four lanes: needs your answer, yours to test or do, running without you, loose ends.
+
+- **Sessions are live rows, not cards.** They change by the minute, and cards are files in git. A row leaves by itself when its session moves on; hiding one lasts until the session asks something new.
+- **One file per computer.** Each writes `<shared>/<machine>.json` about itself and `hidden-<machine>.json` for the rows hidden on it, and reads everyone's, so a folder synced by any tool never has two writers for one file. The state file is rewritten when it changed, or every four minutes to show the computer is still there. After fifteen minutes of silence its running rows no longer count.
+- **A failed git command is never zero.** A repository that couldn't be read in full is marked so, and nothing about it is called pushed, clean or settled.
+- **Cards for the owner** come from every remembered board: `human` ones, and `joint` ones labelled `decide`. The label `loose-end` puts any card under loose ends. Blocked and other joint cards are only counted.
+- **Off by default**, since it reads the Claude app's session records (an undocumented format, so every field is optional). `inflight.json`, beside `boards.json`, turns it on:
+
+| Setting | Meaning |
+| --- | --- |
+| `machine` | This computer's name in the view; default its host name |
+| `shared` | The folder synced between computers; default `inflight/` beside the settings |
+| `dev` | The folder whose repositories are checked; default `~/development`. Repositories that sessions worked in are added |
+| `projects` | `{ "<folder pattern>": "<name>" }` to group folders under one name. A folder with a board takes the board's name |
+| `skip` | Pattern of terminal session names to leave out |
+| `approvals` | Folder where a Claude Code hook writes `<cliSessionId>.json` as `{ "state": "approval", "msg": "…" }` while a session waits on a permission prompt |
+| `sessions`, `claude` | Where the Claude app keeps its session records, and `~/.claude` |
+
+The server looks once a minute while it runs, git every ten. `node lib/inflight.mjs` looks once and exits, for a scheduled run while Trellis is closed; whichever ran last stands in for the other.
+
+## 6. Concurrency & Operations (`lib/store.mjs`, `lib/ops.mjs`)
 
 Every write operation:
 1. Acquires the board lock (`<board-dir>/.lock`, exclusive create, stale after 10 seconds),
@@ -154,6 +176,6 @@ Every write operation:
 5. Writes to a temporary file and atomically renames it into place,
 6. Releases the lock.
 
-## 6. Hybrid Search (`lib/search.mjs`, `lib/embedder.mjs`)
+## 7. Hybrid Search (`lib/search.mjs`, `lib/embedder.mjs`)
 
 `board_search` chunks each card by `## ` section with the card title prefixed to each chunk. Each chunk is indexed with BM25 tokens and a 384-dimensional local embedding (`Xenova/bge-small-en-v1.5`). Rankings are combined via Reciprocal Rank Fusion ($k = 60$) and folded back to cards. Content hashes in `<board-dir>/.search/index.json` ensure only modified cards are re-embedded on subsequent queries.

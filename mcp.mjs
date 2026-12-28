@@ -9,6 +9,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
 import { CARD_FIELDS } from './lib/format.mjs';
+import { Inflight } from './lib/inflight.mjs';
 import { DEFAULT_LIMIT, makeOps } from './lib/ops.mjs';
 import { defaultRegistryFile, Registry, resolveActiveBoard } from './lib/registry.mjs';
 import { MODES } from './lib/search.mjs';
@@ -26,6 +27,7 @@ export async function createBoardServer({
   boardDir = process.env.TRELLIS_DIR || process.env.BOARD_DIR,
   author = process.env.BOARD_AUTHOR || 'agent',
   registry = null,
+  inflight = null,
 } = {}) {
   const reg = registry instanceof Registry ? registry : new Registry(typeof registry === 'string' ? registry : defaultRegistryFile());
   const resolved = boardDir
@@ -33,7 +35,7 @@ export async function createBoardServer({
     : await resolveActiveBoard({ registry: reg });
   const board = new Board(resolved.boardDir);
   if (await board.exists()) await reg.remember(board.dir, { setCurrent: true, touch: false });
-  const ops = makeOps(board, { author, registry: reg });
+  const ops = makeOps(board, { author, registry: reg, inflight });
   const server = new McpServer({ name: 'trellis', version: '0.2.0' });
 
   const run = fn => async args => {
@@ -56,9 +58,9 @@ export async function createBoardServer({
   }, run(ops.overview));
 
   server.registerTool('board_boards', {
-    description: 'List, switch, initialize or forget remembered board directories across projects. Actions: list (default), switch (dir/slug/name), add (dir), init (dir, name, lists), forget (dir/slug/name).',
+    description: 'List, switch, initialize or forget remembered board directories across projects. Actions: list (default), switch (dir/slug/name), add (dir), init (dir, name, lists), forget (dir/slug/name), inflight (what waits on the owner, is running or unpushed in every project and computer; dir filters by project).',
     inputSchema: {
-      action: z.enum(['list', 'switch', 'add', 'init', 'forget']).optional().describe('default list'),
+      action: z.enum(['list', 'switch', 'add', 'init', 'forget', 'inflight']).optional().describe('default list'),
       dir: z.string().optional().describe('directory path, remembered slug or board name'),
       name: z.string().optional().describe('init/add: board display name'),
       lists: z.array(z.string()).optional().describe('init: initial list names'),
@@ -216,6 +218,6 @@ export async function createBoardServer({
 
 const invokedDirectly = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 if (invokedDirectly) {
-  const server = await createBoardServer();
+  const server = await createBoardServer({ inflight: new Inflight() });
   await server.connect(new StdioServerTransport());
 }

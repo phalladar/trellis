@@ -17,6 +17,7 @@
       </button>
       <section id="board-menu" class="board-menu" role="dialog" aria-label="Boards" hidden></section>
     </div>
+    <button type="button" id="inflight-button" class="ghost flight-button" aria-pressed="false" aria-controls="inflight" hidden>In flight <span id="inflight-badge" class="count-badge" hidden></span></button>
     <input id="search" type="search" placeholder="Search title and body…" autocomplete="off">
     <div class="segmented" id="kind-filter" role="group" aria-label="Filter by kind">
       <button type="button" data-kind="" class="on">All</button>
@@ -44,6 +45,7 @@
   </header>
   <div class="legend" id="legend"></div>
   <main id="lanes" class="lanes" aria-label="Lists"></main>
+  <main id="inflight" class="inflight" aria-label="In flight" hidden></main>
   <div id="scrim" class="scrim" hidden></div>
   <aside id="panel" class="panel" hidden aria-label="Card"></aside>
   <script type="module" src="/app.js"></script>

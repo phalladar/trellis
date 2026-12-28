@@ -1,4 +1,5 @@
 import { marked } from '/vendor/marked.esm.js';
+import { createInflight } from '/inflight.js';
 
 marked.use({ gfm: true, breaks: false });
 
@@ -25,6 +26,8 @@ const state = {
   // True while this page opens, creates or imports a board (switchBoard).
   switching: false,
   infoOpen: false,
+  // The In flight view (inflight.js) in place of the lanes. It stays while a card is open over it.
+  inflight: false,
 };
 let drag = null;
 
@@ -599,7 +602,7 @@ function closeBoardMenu({ focus = false } = {}) {
 // Opening, creating or importing a board: shows the loading state from the click until the
 // new board's cards are on screen, and loads them once. The server's 'switching' and 'board'
 // events for a switch this page asked for are ignored while it runs (connectEvents).
-async function switchBoard(name, request, doneLabel) {
+async function switchBoard(name, request, doneLabel, { keepView = false } = {}) {
   const done = beginLoading(name);
   state.switching = true;
   try {
@@ -608,6 +611,7 @@ async function switchBoard(name, request, doneLabel) {
     state.boards = result;
     closeBoardMenu();
     closePanel();
+    if (!keepView) showInflight(false);
     await Promise.all([refresh(), loadActivity()]);
     setStatus(doneLabel(state.board?.name || name || 'board'));
     return result;
@@ -617,8 +621,8 @@ async function switchBoard(name, request, doneLabel) {
   }
 }
 
-async function selectBoardDir(dir, name) {
-  return switchBoard(name, () => api('POST', '/api/boards/select', { dir }), boardName => `Opened ${boardName}`);
+async function selectBoardDir(dir, name, options) {
+  return switchBoard(name, () => api('POST', '/api/boards/select', { dir }), boardName => `Opened ${boardName}`, options);
 }
 
 async function forgetBoardDir(dir, name) {
@@ -825,7 +829,7 @@ function closePanel() {
   composer = null;
   $('#panel').hidden = true;
   $('#scrim').hidden = true;
-  if (location.hash.startsWith('#card=')) history.replaceState(null, '', location.pathname);
+  if (location.hash.startsWith('#card=')) history.replaceState(null, '', location.pathname + (state.inflight ? '#inflight' : ''));
 }
 
 function renderStaleNotice() {
@@ -1183,7 +1187,7 @@ function ago(at, now = Date.now()) {
 
 function renderTitle() {
   if (!state.board) return;
-  document.title = `${state.activity.unread ? `(${state.activity.unread}) ` : ''}${state.board.name} — Trellis`;
+  document.title = `${state.activity.unread ? `(${state.activity.unread}) ` : ''}${state.inflight ? 'In flight' : state.board.name} — Trellis`;
 }
 
 function renderBadge() {
@@ -1369,6 +1373,41 @@ document.addEventListener('click', event => {
 // Keep relative times fresh while the feed is open.
 setInterval(() => { if (state.activityOpen) renderActivity(); }, 60_000);
 
+// ---------- in flight ----------
+
+const inflight = createInflight({
+  el, api, ago, kindBadge, setStatus,
+  isOpen: () => state.inflight,
+  // A card opens over the view, on its own board, which becomes the active one.
+  openCardOn: async (board, id) => {
+    if (editing()) { setStatus(`Save, post or clear your edit to open #${id}`, true); return; }
+    if (board.dir !== state.board?.dir && !(await selectBoardDir(board.dir, board.name, { keepView: true }))) return;
+    location.hash = `card=${id}`;
+  },
+  openJoint: async board => {
+    if (board.dir !== state.board?.dir && !(await selectBoardDir(board.dir, board.name))) return;
+    showInflight(false);
+    $('#kind-filter button[data-kind="joint"]').click();
+  },
+});
+
+function showInflight(on) {
+  if (state.inflight === on) return;
+  state.inflight = on;
+  document.body.classList.toggle('in-flight', on);
+  $('#inflight').hidden = !on;
+  $('#lanes').hidden = on;
+  $('#inflight-button').setAttribute('aria-pressed', String(on));
+  $('#search').value = on ? '' : state.q;
+  $('#search').placeholder = on ? 'Search what’s in flight…' : 'Search title and body…';
+  renderTitle();
+  if (on) { inflight.search(''); inflight.load(); }
+  if (!location.hash.startsWith('#card=')) history.replaceState(null, '', location.pathname + (on ? '#inflight' : ''));
+}
+$('#inflight-button').addEventListener('click', () => { closeBoardMenu(); showInflight(!state.inflight); });
+// Trellis desktop's View menu.
+window.showInflight = () => { if (state.openId !== null) closePanel(); showInflight(true); };
+
 // ---------- wiring ----------
 
 function route() {
@@ -1378,13 +1417,15 @@ function route() {
   }
   if (state.infoOpen) closeInfoModal();
   const match = /^#card=(\d+)$/.exec(location.hash);
-  if (match) openCard(Number(match[1]));
-  else if (state.openId !== null) closePanel();
+  if (match) { openCard(Number(match[1])); return; }
+  showInflight(location.hash === '#inflight');
+  if (state.openId !== null) closePanel();
 }
 
 function connectEvents() {
   const source = new EventSource('/api/events');
-  source.addEventListener('change', () => Promise.all([refresh(), loadActivity()]).catch(error => setStatus(error.message, true)));
+  source.addEventListener('inflight', () => inflight.load());
+  source.addEventListener('change', () => Promise.all([refresh(), loadActivity(), state.inflight && inflight.load()]).catch(error => setStatus(error.message, true)));
   // A switch started elsewhere (the desktop menu, another tab) shows the loading state from
   // its 'switching' event until the new board is loaded. One this page started is
   // switchBoard's to finish, so both events are ignored while it runs.
@@ -1399,6 +1440,7 @@ function connectEvents() {
     const done = externalDone || beginLoading(eventData(event).name);
     externalDone = null;
     closePanel();
+    showInflight(false);
     Promise.all([refresh(), loadActivity(), loadBoards()]).catch(error => setStatus(error.message, true)).finally(done);
   });
   source.addEventListener('activity', () => loadActivity().catch(error => setStatus(error.message, true)));
@@ -1419,11 +1461,17 @@ let lastReload = 0;
 function reload() {
   if (Date.now() - lastReload < 1000) return;
   lastReload = Date.now();
+  inflight.load();
   Promise.all([refresh(), loadActivity()]).catch(error => setStatus(error.message, true));
 }
 
 let searchTimer = null;
-$('#search').addEventListener('input', event => { clearTimeout(searchTimer); searchTimer = setTimeout(() => { state.q = event.target.value.trim(); refresh(); }, 200); });
+$('#search').addEventListener('input', event => { clearTimeout(searchTimer); searchTimer = setTimeout(() => {
+  const text = event.target.value.trim();
+  if (state.inflight) { inflight.search(text); return; }
+  state.q = text;
+  refresh();
+}, 200); });
 $('#kind-filter').addEventListener('click', event => {
   const button = event.target.closest('button');
   if (!button) return;
@@ -1481,4 +1529,5 @@ window.showBoardCard = async (id, { sections = [], status = false, entry } = {})
 };
 
 const bootDone = beginLoading();
+inflight.load();
 Promise.all([refresh(), loadActivity(), loadBoards()]).then(() => { bootDone(); route(); connectEvents(); loaded(); }).catch(error => { bootDone(); setStatus(error.message, true); $('#lanes').append(el('div', { class: 'empty-board' }, error.message)); });

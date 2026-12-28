@@ -14,6 +14,7 @@ import { parseArgs } from 'node:util';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { importTrelloExport } from './import_trello.mjs';
 import { createEmbedder } from './lib/embedder.mjs';
+import { Inflight } from './lib/inflight.mjs';
 import { makeOps } from './lib/ops.mjs';
 import {
   defaultActivityDir, defaultRegistryFile, normalizeBoardDir,
@@ -38,6 +39,8 @@ usage: trellis <command> [options]     (--dir / -C, TRELLIS_DIR / BOARD_DIR, BOA
   relink [--dry-run] [--all] [file|dir ...]      rewrite trello.com card links in docs to board cards
   serve [--port 8766] [--dir DIR]                run the local web UI on http://127.0.0.1:8766/
   mcp [--dir DIR]                                run the stdio MCP server
+  inflight [--all] [--project P] [--git] [--json]  what waits on you, runs or is unpushed in every project and computer
+  inflight --on [--machine NAME] [--shared DIR] [--dev DIR]   turn it on here; DIR is a folder synced between computers
   overview [--json]
   cards [--list L] [--kind K] [--label L] [--status open|done|archived|all] [--q "words"]
         [--blocked] [--since ISO] [--ids 1,2] [--fields id,list,...] [--limit N (default 30)] [--offset N] [--json]
@@ -105,9 +108,11 @@ export async function main(argv, { stdout = process.stdout, stderr = process.std
   if (await board.exists()) {
     await registry.remember(board.dir, { setCurrent: !registry.current, touch: false });
   }
+  const inflight = new Inflight({ env });
   const ops = makeOps(board, {
     author,
     registry,
+    inflight,
     search: new SearchIndex(board, { embedder: () => createEmbedder({ quiet: false }) }),
     embedder: () => createEmbedder({ quiet: false }),
   });
@@ -186,15 +191,26 @@ export async function main(argv, { stdout = process.stdout, stderr = process.std
       case 'serve': {
         const { values } = parse({ port: string });
         const port = Number(values.port || env.TRELLIS_PORT || env.BOARD_PORT || 8766);
-        const server = createWebServer({ boardDir, registry, activityDir: defaultActivityDir(env) });
+        const server = createWebServer({ boardDir, registry, inflight, activityDir: defaultActivityDir(env) });
         if (await server.board.exists()) await registry.remember(server.board.dir, { setCurrent: true });
         await new Promise(resolve => server.listen(port, '127.0.0.1', resolve));
         stdout.write(`Trellis: http://127.0.0.1:${port}/  (board: ${server.board.dir})\n`);
         return 0;
       }
       case 'mcp': {
-        const server = await createMcpServer({ boardDir, author, registry });
+        const server = await createMcpServer({ boardDir, author, registry, inflight });
         await server.connect(new StdioServerTransport());
+        return 0;
+      }
+      case 'inflight': {
+        const { values } = parse({ all: flag, project: string, git: flag, on: flag, machine: string, shared: string, dev: string });
+        if (values.on) {
+          const at = value => (value === undefined ? undefined : path.resolve(cwd, value));
+          const saved = await inflight.setUp({ machine: values.machine, shared: at(values.shared), dev: at(values.dev) });
+          stdout.write(`ok in flight is on as "${saved.machine}"${saved.shared ? `, shared folder ${saved.shared}` : ''}; settings: ${inflight.file}\n`);
+          return 0;
+        }
+        emit(await ops.inflight({ all: values.all, project: values.project, git: values.git, format: values.json ? 'json' : 'text' }));
         return 0;
       }
       case 'overview': {

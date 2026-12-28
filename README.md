@@ -43,6 +43,7 @@ Most MCP servers are thin wrappers over verbose REST APIs. Trellis was designed 
 
 - **Plain Markdown in Git**: One card = one file (`board/cards/0042-card-slug.md`) with clean YAML front matter and `## ` Markdown sections (`Context`, `What to do`, `Steps`, `Tests`, etc.). Diffable, branchable, greppable, and readable in any editor.
 - **Multi-Project Board Registry**: Target any repo or directory (`trellis -C ~/code/my-app ...`). Trellis remembers every board in `~/.config/trellis/boards.json` so you can switch projects from the CLI (`trellis use <slug>`), Web UI header, Desktop shortcuts (`⌘1`–`⌘9`), or MCP (`board_boards`).
+- **In Flight, Across Every Project and Computer**: One view of the Claude sessions waiting for your answer, still running or ready to look at, the commits that exist on one computer only, and each board's cards for you. Off until you turn it on; see [In Flight](#in-flight).
 - **Agent / Human / Joint Card Kinds**: First-class distinction between `agent` (autonomous LLM tasks), `human` (owner decisions, manual playtests, credentials), and `joint` (agent implements, human reviews/approves).
 - **Local Hybrid Semantic + Lexical Search**: Section-level chunking combining **BM25** with **local CPU embeddings** (`Xenova/bge-small-en-v1.5` via `@huggingface/transformers`). Zero external API keys, incrementally cached by content hash in `board/.search/index.json`.
 - **Live Zero-Build Web UI & Native Desktop App**: Drag-and-drop lanes and cards, inline section Markdown editors, live SSE reload the instant an agent updates a card on disk, per-card activity bell with "what changed" diff banners, and native macOS/Windows OS notifications.
@@ -269,7 +270,7 @@ Every card and list tool accepts an optional `board` parameter (a remembered slu
 | Tool | Token Profile | What It Does |
 | --- | --- | --- |
 | `board_overview` | ~150–300 tokens | **Call first.** Lists every swimlane with open/done counts by kind (`agent`, `human`, `joint`), labels, and the card section template. |
-| `board_boards` | ~50–150 tokens | `list`, `switch`, `add`, `init`, or `forget` remembered board directories across all your projects. |
+| `board_boards` | ~50–150 tokens | `list`, `switch`, `add`, `init`, or `forget` remembered board directories across all your projects; `inflight` lists what waits on you, runs or is unpushed in all of them. |
 | `board_cards` | ~20 tokens/row | Filter cards by `list`, `kind`, `label`, `status`, `blocked`, `since`, `ids`, or `q` keyword; returns a compact TSV table. |
 | `board_card` | Budgeted (`<=4k`) | Read one card, or request specific `sections` (`["What to do", "Steps"]`). Pass `sections: ["meta"]` to preview token sizes per section first. |
 | `board_search` | ~25 tokens/hit | Hybrid semantic (local embeddings) + lexical (BM25) search across card chunks, plus `--files` or `§` section filters. |
@@ -315,6 +316,20 @@ Click the **Board name button** in the top-left header to open the **Board Switc
 
 An open board follows the files on disk, including a `git pull`: file watchers update it at once, a check every 5 seconds catches anything they miss, and it also reloads when the window regains focus or the live stream reconnects.
 - Browse directories on disk with live path autocomplete to **Open** an existing board, **Create** a new board with custom swimlanes, or **Import** a Trello `.json` export right from the browser.
+
+---
+
+## In Flight
+
+The **In flight** button (`⌘0` / `Ctrl+0` in the desktop app) shows every project at once: what needs your answer, what is yours to test or do, what runs without you, and what is left unpushed or uncommitted. The first time, it asks before it reads anything: turned on, Trellis reads the Claude app's session list and your git repositories on this computer, once a minute while it is open.
+
+```sh
+trellis inflight                          # the same list for agents and scripts
+trellis inflight --on --machine laptop    # turn it on from the command line
+trellis inflight --on --shared ~/Sync/in-flight   # a folder synced between computers: each then shows all of them
+```
+
+Session titles and questions are written to that folder, so sync it only between computers of your own. Settings are described in [DESIGN.md](DESIGN.md#5-in-flight-libinflightmjs-uiinflightjs).
 
 ---
 

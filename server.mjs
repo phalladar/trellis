@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { importTrelloData, importTrelloExport } from './import_trello.mjs';
 import { Activity, activityFileFor } from './lib/activity.mjs';
 import { relativeFile } from './lib/format.mjs';
+import { EVERY, FRESH, Inflight } from './lib/inflight.mjs';
 import {
   defaultActivityDir, defaultRegistryFile, normalizeBoardDir,
   projectRootFor, Registry, resolveActiveBoard, targetBoardDir,
@@ -92,7 +93,8 @@ const REWATCH_MS = 1_000;
 
 // `activityFile` keeps the activity feed across restarts; without one it lives in memory
 // unless `activityDir` is provided (which creates one activity file per board directory).
-// `pollMs` of 0 turns the check off.
+// `pollMs` of 0 turns the check off. `inflight` (an Inflight) is left out unless the caller
+// wants it: with one, the server looks at this computer's sessions and repositories each minute.
 export function createBoardServer({
   boardDir = DEFAULT_BOARD_DIR,
   appDir = APP_DIR,
@@ -100,6 +102,7 @@ export function createBoardServer({
   activityFile = null,
   activityDir = null,
   registry = null,
+  inflight = null,
   watchFiles = watch,
   pollMs = POLL_MS,
 } = {}) {
@@ -248,6 +251,18 @@ export function createBoardServer({
     return entry;
   }
 
+  // Looks at this computer again, then tells the page if anything it shows moved, here or in
+  // another computer's synced file. A failed look is retried by the next one.
+  let inflightTimer = null;
+  let inflightSeen = '';
+  async function lookInflight() {
+    await inflight.refresh({ minAge: FRESH }).catch(() => {});
+    if (!listening) return;
+    const { rows, machines, counts } = await inflight.view().catch(() => ({}));
+    const now = JSON.stringify([rows, counts, machines?.map(machine => [machine.m, machine.late, machine.warnings])]);
+    if (listening && now !== inflightSeen) { inflightSeen = now; broadcast({ type: 'inflight', at: Date.now() }); }
+  }
+
   const fullCard = card => ({ ...summarize(card), file: relativeFile(card, root), preamble: card.preamble, sections: card.sections, commentList: card.comments });
 
   const routes = {
@@ -317,6 +332,21 @@ export function createBoardServer({
       }
       const listed = await reg.list({ includeStats: true });
       return { ...listed, current: board.dir, root, removed };
+    },
+    async 'GET /api/inflight'() {
+      return inflight ? inflight.view({ registry: reg }) : { available: false };
+    },
+    async 'POST /api/inflight/setup'(_url, _id, body) {
+      if (!inflight) throw new BoardError('unavailable', 'in flight is not available here');
+      await inflight.setUp({ machine: body.machine });
+      await inflight.refresh();
+      return inflight.view({ registry: reg });
+    },
+    // The row's key is a session id or `repo:…`, so it travels in the body, not the path.
+    async 'POST /api/inflight/hide'(_url, _id, body) {
+      if (!inflight) throw new BoardError('unavailable', 'in flight is not available here');
+      await inflight.hide({ key: body.key, q: body.q, undo: Boolean(body.undo) });
+      return inflight.view({ registry: reg });
     },
     async 'GET /api/fs/dirs'(url) {
       const raw = url.searchParams.get('path') || root || homedir();
@@ -450,8 +480,15 @@ export function createBoardServer({
     }
   });
 
-  server.on('listening', () => { listening = true; startWatching(); });
-  server.on('close', () => { listening = false; stopWatching(); for (const client of clients) client.end(); clients.clear(); });
+  server.on('listening', () => {
+    listening = true;
+    startWatching();
+    if (!inflight) return;
+    lookInflight();
+    inflightTimer = setInterval(lookInflight, EVERY);
+    inflightTimer.unref?.();
+  });
+  server.on('close', () => { listening = false; clearInterval(inflightTimer); stopWatching(); for (const client of clients) client.end(); clients.clear(); });
   server.board = board;
   server.activity = activity;
   server.registry = reg;
@@ -466,6 +503,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   const server = createBoardServer({
     boardDir,
     registry,
+    inflight: new Inflight(),
     activityDir: defaultActivityDir(),
   });
   if (await server.board.exists()) {

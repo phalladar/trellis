@@ -368,3 +368,40 @@ img.attachment { display: block; max-width: 100%; max-height: 220px; margin: 6px
 .lane-dropdown button.danger {
   color: var(--danger);
 }
+
+/* In flight (inflight.js): every project and computer in four lanes. The controls that act on
+   one board step aside while it is open. */
+[hidden].lanes, [hidden].inflight { display: none; }
+.flight-button { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; }
+.flight-button[hidden] { display: none; }
+.flight-button[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: var(--bg); }
+.count-badge { min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--danger); color: #fff; font-size: 11px; font-weight: 700; line-height: 18px; text-align: center; }
+.count-badge[hidden] { display: none; }
+body.in-flight :is(#kind-filter, #label-filter, .toggle, #add-list, #legend) { display: none; }
+.inflight { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.flight-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; padding: 8px 14px; font-size: 12px; color: var(--muted); border-bottom: 1px solid var(--line); }
+.flight-bar .late { color: var(--danger); }
+.flight-undo { color: var(--ink); }
+.flight-setup { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; padding: 12px 14px; border-bottom: 1px solid var(--line); background: var(--card); }
+.flight-setup > span { flex: 1 1 380px; max-width: 72ch; }
+.flight-lanes { min-height: 0; }
+.flight-lane { flex: 1 1 300px; min-width: 270px; max-width: 520px; }
+.flight-lane .lane-head { cursor: default; }
+.flight-lane .lane-cards { padding-bottom: 10px; }
+.flight-row { cursor: default; }
+.flight-row:hover { outline: none; }
+.flight-ask, .flight-do { border-left-color: var(--human); }
+.flight-run { border-left-color: var(--agent); }
+.flight-top { gap: 10px; align-items: baseline; font-size: 12px; color: var(--muted); }
+.flight-top b { color: var(--ink); }
+.flight-top span + span { text-align: right; flex: none; }
+.flight-from { display: block; margin-top: 4px; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+.flight-actions { display: flex; align-items: center; gap: 12px; margin-top: 8px; font-size: 13px; }
+.flight-actions button { margin-left: auto; padding: 1px 8px; font-size: 12px; color: var(--muted); }
+.flight-card { display: block; width: 100%; text-align: left; border-top: 0; border-right: 0; border-bottom: 0; }
+.flight-card .card-title { display: block; }
+.flight-fold { border-top: 1px solid var(--line); padding-top: 6px; }
+.flight-fold > summary { cursor: pointer; padding: 3px 2px; font-size: 13px; font-weight: 600; }
+.flight-fold > summary .count { font-weight: 400; color: var(--muted); }
+.flight-fold > .card { margin-top: 8px; }
+.flight-note { margin: 4px 2px; font-size: 12px; color: var(--muted); }

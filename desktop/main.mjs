@@ -16,6 +16,7 @@ const LIB_DIR = path.join(path.dirname(SERVER), 'lib');
 const ACTIVITY = path.join(LIB_DIR, 'activity.mjs');
 const REGISTRY = path.join(LIB_DIR, 'registry.mjs');
 const STORE = path.join(LIB_DIR, 'store.mjs');
+const INFLIGHT = path.join(LIB_DIR, 'inflight.mjs');
 // --smoke loads the board in a hidden window, prints how many lanes rendered and quits.
 const SMOKE = process.argv.includes('--smoke');
 const RELAUNCHED = process.argv.includes('--relaunched');
@@ -34,6 +35,7 @@ let verbOf = null;
 let registryMod = null;
 let storeMod = null;
 let registry = null;
+let inflight = null;
 
 const shown = [];
 const highlights = new Map();
@@ -200,6 +202,7 @@ async function startServer(boardDir) {
   const next = createBoardServer({
     boardDir,
     registry,
+    inflight,
     activityDir,
     activityFile: activityFileFor(boardDir, activityDir),
   });
@@ -231,7 +234,8 @@ function sameOrigin(url) {
 }
 
 function openExternal(url) {
-  if (/^https?:\/\//.test(url)) shell.openExternal(url);
+  // claude://claude.ai/… opens a session in the Claude app (the In flight view's rows).
+  if (/^(https?:\/\/|claude:\/\/claude\.ai\/)/.test(url)) shell.openExternal(url);
 }
 
 function rememberWindow() {
@@ -436,7 +440,22 @@ async function buildMenu() {
       ],
     },
     { role: 'editMenu' },
-    { role: 'viewMenu' },
+    {
+      label: 'View',
+      submenu: [
+        { label: 'In Flight', accelerator: 'CmdOrCtrl+0', click: () => window?.webContents.executeJavaScript('window.showInflight?.()').catch(() => {}) },
+        { type: 'separator' },
+        { role: 'reload' },
+        { role: 'forceReload' },
+        { role: 'toggleDevTools' },
+        { type: 'separator' },
+        { role: 'resetZoom', accelerator: 'CmdOrCtrl+Shift+0' },
+        { role: 'zoomIn' },
+        { role: 'zoomOut' },
+        { type: 'separator' },
+        { role: 'togglefullscreen' },
+      ],
+    },
     { role: 'windowMenu' },
     {
       role: 'help',
@@ -477,6 +496,7 @@ if (!app.requestSingleInstanceLock()) {
     registryMod = await import(pathToFileURL(REGISTRY).href);
     storeMod = await import(pathToFileURL(STORE).href);
     registry = new registryMod.Registry(registryMod.defaultRegistryFile());
+    if (!SMOKE) inflight = new (await import(pathToFileURL(INFLIGHT).href)).Inflight();
     await registry.load();
     await loadSettings();
     const boardDir = await resolveInitialBoardDir();

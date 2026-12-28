@@ -45,6 +45,7 @@
           "lib/store.mjs",
           "lib/registry.mjs",
           "lib/activity.mjs",
+          "lib/inflight.mjs",
           "lib/format.mjs",
           "lib/markdown.mjs",
           "ui/**/*"
