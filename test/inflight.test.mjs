@@ -222,3 +222,21 @@ test('a board counts once, however many worktrees hold a copy', async () => {
     assert.equal((await boardCards(boards.slice(0, 2))).length, 1);
   } finally { await cleanup(); }
 });
+
+test('an old repository counts again once its files are edited', async () => {
+  const { dev, inflight, cleanup } = await home();
+  try {
+    const repo = path.join(dev, 'old');
+    await mkdir(repo);
+    git(repo, 'init', '-q');
+    await writeFile(path.join(repo, 'a'), '1');
+    git(repo, 'add', '.');
+    execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-qm', 'one'], { cwd: repo, env: { ...process.env, GIT_COMMITTER_DATE: '2020-01-01T00:00:00Z' } });
+    const loose = async () => { await inflight.refresh({ git: true }); return (await inflight.view()).rows.filter(entry => /^old: /.test(entry.t)).map(entry => entry.t); };
+    assert.deepEqual(await loose(), []);
+    await writeFile(path.join(repo, 'a'), '2');
+    const edited = new Date(Date.now() - 48 * HOUR);
+    await utimes(path.join(repo, 'a'), edited, edited);
+    assert.deepEqual(await loose(), ['old: 1 uncommitted file on One']);
+  } finally { await cleanup(); }
+});
