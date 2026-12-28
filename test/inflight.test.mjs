@@ -6,7 +6,7 @@ import { mkdir, mkdtemp, readdir, readFile, rm, utimes, writeFile } from 'node:f
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { Inflight, inflightText, LATE } from '../lib/inflight.mjs';
+import { boardCards, Inflight, inflightText, LATE } from '../lib/inflight.mjs';
 import { makeOps } from '../lib/ops.mjs';
 import { Registry } from '../lib/registry.mjs';
 import { Board } from '../lib/store.mjs';
@@ -202,5 +202,23 @@ test('the API and the tools add every board\'s cards for the owner', async () =>
     plain.listen(0, '127.0.0.1');
     await once(plain, 'listening');
     try { assert.deepEqual(await (await fetch(`http://127.0.0.1:${plain.address().port}/api/inflight`)).json(), { available: false }); } finally { plain.close(); }
+  } finally { await cleanup(); }
+});
+
+test('a board counts once, however many worktrees hold a copy', async () => {
+  const { root, repo, cleanup } = await home();
+  try {
+    const main = await Board.init(path.join(repo, 'board'), { name: 'Game board', lists: ['M0'] });
+    await main.create({ title: 'Play it', list: 'M0', kind: 'human' });
+    git(repo, 'add', 'board');
+    git(repo, 'commit', '-qm', 'board');
+    const copies = ['one', 'two'].map(name => path.join(root, name));
+    for (const copy of copies) git(repo, 'worktree', 'add', '-q', '--detach', copy);
+    const other = await Board.init(path.join(root, 'elsewhere', 'board'), { name: 'Other board', lists: ['M0'] });
+    await other.create({ title: 'Read it', list: 'M0', kind: 'human' });
+    const entry = dir => ({ dir, slug: path.basename(path.dirname(dir)), exists: true });
+    const boards = [...copies.map(copy => path.join(copy, 'board')), main.dir, other.dir].map(entry);
+    assert.deepEqual((await boardCards(boards)).map(board => board.dir), [main.dir, other.dir]);
+    assert.equal((await boardCards(boards.slice(0, 2))).length, 1);
   } finally { await cleanup(); }
 });

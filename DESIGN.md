@@ -151,7 +151,7 @@ A board says what there is to do in one project. It does not say which Claude se
 - **Sessions are live rows, not cards.** They change by the minute, and cards are files in git. A row leaves by itself when its session moves on; hiding one lasts until the session asks something new.
 - **One file per computer.** Each writes `<shared>/<machine>.json` about itself and `hidden-<machine>.json` for the rows hidden on it, and reads everyone's, so a folder synced by any tool never has two writers for one file. The state file is rewritten when it changed, or every four minutes to show the computer is still there. After fifteen minutes of silence its running rows no longer count.
 - **A failed git command is never zero.** A repository that couldn't be read in full is marked so, and nothing about it is called pushed, clean or settled.
-- **Cards for the owner** come from every remembered board: `human` ones, and `joint` ones labelled `decide`. The label `loose-end` puts any card under loose ends. Blocked and other joint cards are only counted.
+- **Cards for the owner** come from every remembered board: `human` ones, and `joint` ones labelled `decide`. The label `loose-end` puts any card under loose ends. Blocked and other joint cards are only counted, and a board counts once however many git worktrees hold a copy of it.
 - **Off by default**, since it reads the Claude app's session records (an undocumented format, so every field is optional). `inflight.json`, beside `boards.json`, turns it on:
 
 | Setting | Meaning |
